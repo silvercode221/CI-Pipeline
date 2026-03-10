@@ -21,15 +21,13 @@ OUTPUT_DIR="${REPO_ROOT}/out"
 OUTPUT_ISO_NAME="${1:-golden-image-iso.iso}"
 OUTPUT_ISO="${OUTPUT_DIR}/${OUTPUT_ISO_NAME}"
 
-# Version string to embed in the ISO and installed system.
+# Version string to embed into the installed system.
 # CI sets GOLDEN_VERSION explicitly; locally we derive it from the ISO filename (strip .iso).
 GOLDEN_VERSION="${GOLDEN_VERSION:-${OUTPUT_ISO_NAME%.iso}}"
-VERSION_FILE="${WORK_DIR}/golden-image-version"
-mkdir -p "${WORK_DIR}"
-printf '%s\n' "${GOLDEN_VERSION}" > "${VERSION_FILE}"
 
 mkdir -p "${DOWNLOAD_DIR}" "${GRUB_WORK}" "${OUTPUT_DIR}"
 
+echo "[build-iso] Using golden image version: ${GOLDEN_VERSION}"
 echo "[build-iso] Resolving base ISO (use local if present, else download from URL)..."
 
 LOCAL_ISO="${REPO_ROOT}/${ISO_NAME}"
@@ -67,18 +65,23 @@ else
     "${ORIG_GRUB_CFG}"
 fi
 
-echo "[build-iso] Rebuilding ISO with overlaid files (NoCloud + scripts + grub.cfg + version)..."
+echo "[build-iso] Rebuilding ISO with overlaid files (NoCloud + scripts + grub.cfg, with version token)..."
+
+# Patch user-data with the actual version string so cloud-init writes it to /etc/golden-image-version
+USER_DATA_SRC="${REPO_ROOT}/autoinstall/user-data"
+USER_DATA_PATCHED="${WORK_DIR}/user-data-patched"
+mkdir -p "${WORK_DIR}"
+sed "s/__GOLDEN_IMAGE_VERSION__/${GOLDEN_VERSION}/g" "${USER_DATA_SRC}" > "${USER_DATA_PATCHED}"
 
 xorriso \
   -indev "${BASE_ISO_PATH}" \
   -outdev "${OUTPUT_ISO}" \
   -volid "UBUNTU_24_04_3_AUTOINSTALL" \
   -map "${ORIG_GRUB_CFG}" /boot/grub/grub.cfg \
-  -map "${REPO_ROOT}/autoinstall/user-data" /nocloud/user-data \
+  -map "${USER_DATA_PATCHED}" /nocloud/user-data \
   -map "${REPO_ROOT}/autoinstall/meta-data" /nocloud/meta-data \
   -map "${REPO_ROOT}/scripts/install-packages.sh" /scripts/install-packages.sh \
   -map "${REPO_ROOT}/scripts/configure-kiosk.sh" /scripts/configure-kiosk.sh \
-   -map "${VERSION_FILE}" /golden-image-version \
   -boot_image any replay
 
 echo "[build-iso] Done. Output ISO: ${OUTPUT_ISO}"

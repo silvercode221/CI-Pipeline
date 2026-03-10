@@ -36,15 +36,13 @@ autoinstall:
     - name: ubuntu-frame
     - name: wpe-webkit-mir-kiosk
 
-  # Copy embedded version file from the ISO into the installed system
-  late-commands:
-    - mkdir -p /target/etc
-    - cp /cdrom/golden-image-version /target/etc/golden-image-version || true
-
   # These run on FIRST BOOT via cloud-init (full network, snapd ready)
   user-data:
     timezone: UTC
+    # Golden image version is baked into this file at build time.
+    # The token __GOLDEN_IMAGE_VERSION__ is replaced by the CI / build script.
     runcmd:
+      - printf "__GOLDEN_IMAGE_VERSION__\n" > /etc/golden-image-version
       - snap set ubuntu-frame daemon=true
       - snap set wpe-webkit-mir-kiosk daemon=true
       - snap connect wpe-webkit-mir-kiosk:wayland ubuntu-frame:wayland || true
