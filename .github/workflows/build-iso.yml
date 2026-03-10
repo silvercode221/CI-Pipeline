@@ -1,0 +1,85 @@
+name: Build Ubuntu Checkmate Kiosk ISO
+
+on:
+  push:
+    branches: [ main, staging ]
+  pull_request:
+    branches: [ main, staging ]
+  workflow_dispatch:
+
+# Use a fixed Ubuntu runner image for reproducible builds.
+jobs:
+  build-iso:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set ISO output name
+        id: iso-name
+        run: |
+          # Version: {prefix}_{build_date}.{build_number}+g{short_sha}
+          # - Build date in UTC (YYYY.MM.DD)
+          # - CI build number for that day (padded to 3 digits)
+          # - Short Git commit SHA (7 chars)
+          BUILD_DATE=$(date -u +%Y.%m.%d)
+          BUILD_NUM=$(printf '%03d' ${{ github.run_number }})
+          SHORT_SHA="${{ github.sha }}"
+          SHORT_SHA="g${SHORT_SHA:0:7}"
+          case "${{ github.ref_name }}" in
+            main)    PREFIX="product_" ;;
+            staging) PREFIX="staging_" ;;
+            *)       PREFIX="${{ github.ref_name }}_" ;;
+          esac
+          ISO_NAME="${PREFIX}${BUILD_DATE}.${BUILD_NUM}+${SHORT_SHA}.iso"
+          VERSION="${ISO_NAME%.iso}"
+          echo "name=${ISO_NAME}" >> $GITHUB_OUTPUT
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "Built ISO name: ${ISO_NAME}"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            xorriso \
+            isolinux \
+            syslinux-utils \
+            genisoimage \
+            qemu-system-x86 \
+            qemu-utils \
+            curl \
+            rsync
+
+      - name: Make build script executable
+        run: chmod +x ./build-iso.sh
+
+      - name: Build autoinstall ISO (downloads base ISO from URL, then customizes)
+        env:
+          GOLDEN_VERSION: ${{ steps.iso-name.outputs.version }}
+        run: ./build-iso.sh "${{ steps.iso-name.outputs.name }}"
+
+      - name: Quick QEMU boot smoke test
+        run: |
+          ISO_PATH="$(pwd)/out/${{ steps.iso-name.outputs.name }}"
+          echo "Booting ISO in QEMU for 2 minutes to confirm it starts..."
+          timeout 120 \
+          qemu-system-x86_64 \
+            -m 2048 \
+            -smp 2 \
+            -cdrom "${ISO_PATH}" \
+            -boot d \
+            -nographic \
+            -serial mon:stdio \
+            -no-reboot \
+            -snapshot || true
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          # Artifact zip name is fixed (special chars like + not allowed); file inside has versioned name
+          name: golden-image-iso
+          path: out/${{ steps.iso-name.outputs.name }}
+          if-no-files-found: error

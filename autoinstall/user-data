@@ -1,0 +1,55 @@
+#cloud-config
+autoinstall:
+  version: 1
+
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+    variant: ''
+
+  identity:
+    hostname: checkmate-kiosk
+    username: ubuntu
+    # SHA-512 hash for password 'ubuntu' (quote required per Subiquity docs)
+    password: '$6$wcK.rcffUtc8tzlp$IAAfmVW97s5H3vSuTnXud.aWZlOfQtlATHRmCOGdrE9XajWTsfamWsY5Wz1hXCJNf6eRjb2SFytgipsh81cT2.'
+
+
+  ssh:
+    install-server: true
+    allow-pw: true
+
+  storage:
+    layout:
+      name: lvm
+
+  updates: security
+
+  packages:
+    - snapd
+    - open-vm-tools
+    - open-vm-tools-desktop
+    - vim
+    - curl
+
+  # Install snaps during installation (installer has network; late-commands often fail in chroot)
+  snaps:
+    - name: ubuntu-frame
+    - name: wpe-webkit-mir-kiosk
+
+  # Copy embedded version file from the ISO into the installed system
+  late-commands:
+    - mkdir -p /target/etc
+    - cp /cdrom/golden-image-version /target/etc/golden-image-version || true
+
+  # These run on FIRST BOOT via cloud-init (full network, snapd ready)
+  user-data:
+    timezone: UTC
+    runcmd:
+      - snap set ubuntu-frame daemon=true
+      - snap set wpe-webkit-mir-kiosk daemon=true
+      - snap connect wpe-webkit-mir-kiosk:wayland ubuntu-frame:wayland || true
+      - snap connect wpe-webkit-mir-kiosk:system-observe :system-observe || true
+      - snap set wpe-webkit-mir-kiosk url="https://www.itsacheckmate.com"
+
+  reboot: true
+
